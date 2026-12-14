@@ -79,11 +79,14 @@ async function sharePhoto(photo, folderName, t) {
 }
 
 function sendPhotoToChat(photo) {
+  if (typeof window === "undefined" || !photo?.url) return;
+
   const url = cldFull(photo.url, 1600);
+  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
   window.dispatchEvent(
     new CustomEvent("memory-cake:send-photo", {
-      detail: { url },
+      detail: { url, requestId },
     })
   );
 }
