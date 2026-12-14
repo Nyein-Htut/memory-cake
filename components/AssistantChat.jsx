@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useRef, useEffect } from "react";
@@ -260,7 +261,6 @@ export default function AssistantChat({
     setStepState(nextStep);
   }
 
-  // Restore saved conversation and unfinished order after the component mounts.
   useEffect(() => {
     try {
       const saved = localStorage.getItem(CHAT_STORAGE_KEY);
@@ -308,8 +308,6 @@ export default function AssistantChat({
     }
   }, []);
 
-  // Save conversation and order progress.
-  // Streaming messages are saved only after their animation finishes.
   useEffect(() => {
     if (!chatRestored) return;
     if (msgs.some((message) => message.streaming)) return;
@@ -348,7 +346,6 @@ export default function AssistantChat({
     );
   };
 
-  // Bouncing dots first, then progressively reveal the response.
   async function say(items) {
     for (const item of items) {
       setTyping(true);
@@ -396,7 +393,6 @@ export default function AssistantChat({
     }
   }
 
-  // Always fetch fresh settings, so admin changes show up immediately.
   async function getOptions() {
     const response = await fetch("/api/order-options", {
       cache: "no-store",
@@ -822,8 +818,6 @@ export default function AssistantChat({
     }
   }
 
-  // Gallery photos and uploaded attachments have different meanings.
-  // Only an uploaded attachment can be treated as a payment receipt.
   async function onPicture(url, source = "upload") {
     const f = flow.current;
     const t = T();
@@ -950,6 +944,35 @@ export default function AssistantChat({
             ])
           : say([{ text: t.nothingToCancel }]);
 
+      // NEW: Delivery-time availability check.
+      // This must be separate from the general delivery-fee intent.
+      case "availability": {
+        if (!intent.date || !intent.time) {
+          return say([
+            { text: t.availabilityAskTime },
+          ]);
+        }
+
+        if (isLongEnough(intent.date, intent.time)) {
+          return say([
+            {
+              text: t.availabilityYes(
+                intent.date,
+                intent.time
+              ),
+            },
+          ]);
+        }
+
+        return say([
+          {
+            text: t.availabilityNo(
+              formatYangon(earliestInstant())
+            ),
+          },
+        ]);
+      }
+
       case "price":
       case "flavors":
       case "fillings":
@@ -1025,8 +1048,6 @@ export default function AssistantChat({
     }
   }
 
-  // Typed text while a question is open.
-  // Returns true if the text was used as the answer.
   async function handleStepText(text, intent) {
     const f = flow.current;
     const t = T();
@@ -1137,6 +1158,19 @@ export default function AssistantChat({
         return;
       }
 
+      // NEW: Handle delivery-time questions before interpreting
+      // the customer's message as an answer to the current order step.
+      if (intent.id === "availability") {
+        await answerIntent(intent);
+
+        // Keep the customer's existing order progress intact.
+        if (inFlow) {
+          await askStep(f.step);
+        }
+
+        return;
+      }
+
       if (inFlow && (await handleStepText(text, intent))) {
         return;
       }
@@ -1152,8 +1186,6 @@ export default function AssistantChat({
         ]);
       }
 
-      // If the customer asks a side question during an order,
-      // return to the question that was already open.
       if (inFlow) {
         await askStep(f.step);
       }
@@ -1217,8 +1249,6 @@ export default function AssistantChat({
     }
   }
 
-  // Gallery photos are not payment receipts. Queue them until the assistant is idle.
-  // The request id lets the same photo be sent repeatedly without React treating it as unchanged.
   const galleryQueueRef = useRef([]);
   const galleryProcessingRef = useRef(false);
 
