@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import PublicHeader from "@/components/PublicHeader";
 import PhotoGallery from "@/components/PhotoGallery";
+import ChatWidget from "@/components/ChatWidget";   
 import { getLang, getT } from "@/lib/i18n/server";
 import { photoCountLabel } from "@/lib/i18n/dictionaries";
 import { pickLang } from "@/lib/i18n/pick";
@@ -101,6 +102,7 @@ export default async function FolderPage({ params }) {
       <footer className="border-t border-cocoa-300/60 bg-[#F0E6DA] py-6 text-center text-xs text-cocoa-500">
         {t("folder.footer")}
       </footer>
+      <ChatWidget /> 
     </div>
   );
 }
