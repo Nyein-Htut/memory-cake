@@ -11,22 +11,51 @@ import TownshipSelect from "@/components/TownshipSelect";
 import { TEXTS, fmtMMK } from "@/lib/chatbot/texts";
 import { SITE_URL, SHOP_ADDRESS, PAYMENT_METHODS } from "@/lib/chatbot/config";
 import { detectIntent, matchOption, numberIn } from "@/lib/chatbot/intents";
-import { yangonToday, earliestInstant, formatYangon, isLongEnough } from "@/lib/chatbot/time";
+import {
+  yangonToday,
+  earliestInstant,
+  formatYangon,
+  isLongEnough,
+} from "@/lib/chatbot/time";
 
 const STEPS = [
-  "size", "flavor", "filling1", "filling2", "date",
-  "phone", "address", "township", "wechat", "confirm",
+  "size",
+  "flavor",
+  "filling1",
+  "filling2",
+  "date",
+  "phone",
+  "address",
+  "township",
+  "wechat",
+  "confirm",
 ];
 
 const IN_FLOW = new Set([...STEPS, "placing"]);
+
 const PHONE_RE = /^\+?[0-9][0-9\s-]{6,17}$/;
-const YES_RE = /^(yes|y|ok|okay|confirm|confirmed|sure|all right|alright|好的|确定|是|好|ဟုတ်|ဟုတ်ကဲ့|အတည်ပြု)/i;
+
+const YES_RE =
+  /^(yes|y|yeah|yep|yup|ok|okay|okey|oki|okie|confirm|confirmed|sure|all right|alright|好的|确定|是|好|可以|ဟုတ်|ဟုတ်ကဲ့|အတည်ပြု)/i;
+
+const NO_RE =
+  /^(no|nope|nah|not now|don't|do not|cancel|不要|不|不用|不需要|不是|မဟုတ်|မလုပ်တော့|မလိုပါ|မလုပ်ပါ)/i;
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const CHAT_STORAGE_KEY = "memory_cake_chat_v1";
 
 function PaperclipIcon(props) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
       <path d="M21.44 11.05 12.25 20.24a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
     </svg>
   );
@@ -70,6 +99,7 @@ function ChoiceWidget({ widget, active, onPick }) {
                 </div>
               )}
             </div>
+
             <div className="py-1 text-[11px] font-medium text-cocoa-700 px-1 leading-tight">
               {item.label}
             </div>
@@ -89,8 +119,11 @@ function ChoiceWidget({ widget, active, onPick }) {
           className={btn}
         >
           <span className="font-medium">{item.label}</span>
+
           {item.sub && (
-            <span className="block text-[10px] text-cocoa-400">{item.sub}</span>
+            <span className="block text-[10px] text-cocoa-400">
+              {item.sub}
+            </span>
           )}
         </button>
       ))}
@@ -117,6 +150,7 @@ function DateTimeWidget({ active, onSubmit, label }) {
           onChange={(e) => setDate(e.target.value)}
           className={field}
         />
+
         <input
           type="time"
           value={time}
@@ -124,6 +158,7 @@ function DateTimeWidget({ active, onSubmit, label }) {
           className={field}
         />
       </div>
+
       <button
         onClick={() => onSubmit(date, time)}
         className="w-full rounded-full bg-cocoa-800 text-cream py-2 text-sm font-medium hover:bg-cocoa-900 transition-colors"
@@ -151,6 +186,7 @@ function ConfirmWidget({ widget, status, enabled, t, onConfirm }) {
         {widget.lines.map(([key, value]) => (
           <div key={key} className="flex justify-between gap-3">
             <span className="text-cocoa-400 shrink-0">{key}</span>
+
             <span className="text-right text-cocoa-900 break-words min-w-0">
               {value}
             </span>
@@ -183,7 +219,11 @@ function ConfirmWidget({ widget, status, enabled, t, onConfirm }) {
             : "bg-cocoa-800 text-cream hover:bg-cocoa-900 disabled:opacity-60"
         }`}
       >
-        {done ? t.confirmedBtn : status === "loading" ? "..." : t.confirmBtn}
+        {done
+          ? t.confirmedBtn
+          : status === "loading"
+          ? "..."
+          : t.confirmBtn}
       </button>
     </div>
   );
@@ -203,12 +243,14 @@ function PaymentWidget() {
           <div className="py-1.5 text-xs font-semibold text-cocoa-800 bg-cocoa-50">
             {method.name}
           </div>
+
           <img
             src={method.image}
             alt={`${method.name} QR`}
             className="w-full aspect-square object-contain bg-white"
             onError={(e) => (e.currentTarget.style.display = "none")}
           />
+
           {method.account && (
             <div className="px-2 py-1.5 text-[11px] text-cocoa-600 break-words">
               {method.account}
@@ -226,6 +268,7 @@ export default function AssistantChat({
   onOpenTeam,
 }) {
   const { lang, t: ui } = useLang();
+
   const langRef = useRef(lang);
   langRef.current = lang;
 
@@ -243,6 +286,7 @@ export default function AssistantChat({
     order: null,
     options: null,
     lastWidgetId: {},
+    lastAvailability: null,
   });
 
   const nextId = useRef(1);
@@ -251,8 +295,10 @@ export default function AssistantChat({
   const fileRef = useRef(null);
 
   const T = () => TEXTS[langRef.current] || TEXTS.zh;
+
   const nameOf = (item) =>
     pickLang(langRef.current, item.label, item.labelEn, item.labelMy);
+
   const findOpt = (list, label) =>
     (list || []).find((item) => item.label === label);
 
@@ -260,6 +306,8 @@ export default function AssistantChat({
     flow.current.step = nextStep;
     setStepState(nextStep);
   }
+
+  // ---------- restore chat ----------
 
   useEffect(() => {
     try {
@@ -284,6 +332,7 @@ export default function AssistantChat({
             order: null,
             options: null,
             lastWidgetId: {},
+            lastAvailability: null,
             ...parsed.flow,
           };
 
@@ -296,7 +345,9 @@ export default function AssistantChat({
 
         const highestId = Math.max(
           0,
-          ...(parsed.msgs || []).map((message) => Number(message.id) || 0)
+          ...(parsed.msgs || []).map(
+            (message) => Number(message.id) || 0
+          )
         );
 
         nextId.current = highestId + 1;
@@ -334,7 +385,9 @@ export default function AssistantChat({
 
   const addMsg = (message) => {
     const id = nextId.current++;
+
     setMsgs((previous) => [...previous, { id, ...message }]);
+
     return id;
   };
 
@@ -353,6 +406,7 @@ export default function AssistantChat({
       setTyping(false);
 
       const fullText = item.text || "";
+
       const id = addMsg({
         from: "bot",
         ...item,
@@ -376,7 +430,9 @@ export default function AssistantChat({
       const characters = Array.from(fullText);
 
       for (let index = 0; index < characters.length; index += 3) {
-        const partialText = characters.slice(0, index + 3).join("");
+        const partialText = characters
+          .slice(0, index + 3)
+          .join("");
 
         patchMsg(id, {
           text: partialText,
@@ -401,8 +457,27 @@ export default function AssistantChat({
     if (!response.ok) throw new Error("options");
 
     const { options } = await response.json();
+
     flow.current.options = options;
+
     return options;
+  }
+
+  // ---------- availability context ----------
+
+  function saveAvailabilityContext(date, time) {
+    const previous = flow.current.lastAvailability || {};
+
+    flow.current.lastAvailability = {
+      date: date || previous.date || null,
+      time: time || previous.time || null,
+    };
+
+    return flow.current.lastAvailability;
+  }
+
+  function clearAvailabilityContext() {
+    flow.current.lastAvailability = null;
   }
 
   // ---------- order flow ----------
@@ -414,6 +489,7 @@ export default function AssistantChat({
   async function askStep(currentStep) {
     const t = T();
     const f = flow.current;
+
     let options;
 
     try {
@@ -436,7 +512,7 @@ export default function AssistantChat({
     ) {
       f.draft.filling1 = "";
       f.draft.filling2 = "";
-      return goNext("filling2");
+      return goNext("filling1");
     }
 
     if (
@@ -567,6 +643,7 @@ export default function AssistantChat({
 
       case "confirm": {
         const draft = f.draft;
+
         const size = findOpt(options.sizes, draft.size);
         const flavor = findOpt(options.flavors, draft.flavor);
         const filling1 = findOpt(options.fillings, draft.filling1);
@@ -653,7 +730,9 @@ export default function AssistantChat({
 
     try {
       addMsg({ from: "user", text: label });
+
       setActiveId(null);
+
       await applyAnswer(field, value);
     } finally {
       busy.current = false;
@@ -681,10 +760,13 @@ export default function AssistantChat({
       }
 
       addMsg({ from: "user", text: `${date} ${time}` });
+
       setActiveId(null);
 
       flow.current.draft.date = date;
       flow.current.draft.time = time;
+
+      clearAvailabilityContext();
 
       await goNext("date");
     } finally {
@@ -737,11 +819,17 @@ export default function AssistantChat({
         }
 
         if (data.code === "too_soon") {
-          await say([{ text: t.tooSoon(data.earliest || "") }]);
+          await say([
+            { text: t.tooSoon(data.earliest || "") },
+          ]);
+
           await askStep("date");
         } else {
           setStep("confirm");
-          await say([{ text: t.orderFailed(data.error || "") }]);
+
+          await say([
+            { text: t.orderFailed(data.error || "") },
+          ]);
         }
 
         return;
@@ -754,7 +842,9 @@ export default function AssistantChat({
       }
 
       setActiveId(null);
+
       f.order = order;
+
       setStep("awaiting_receipt");
 
       localStorage.setItem("memory_cake_phone", draft.phone);
@@ -783,6 +873,7 @@ export default function AssistantChat({
       }
 
       setStep("confirm");
+
       await say([{ text: t.orderFailed("") }]);
     } finally {
       busy.current = false;
@@ -807,6 +898,7 @@ export default function AssistantChat({
       if (!response.ok) throw new Error("receipt");
 
       notifyNotificationsChanged();
+
       setStep("done");
 
       await say([
@@ -835,6 +927,7 @@ export default function AssistantChat({
           widget: { type: "team" },
         },
       ]);
+
       return;
     }
 
@@ -842,13 +935,17 @@ export default function AssistantChat({
       f.draft.photoUrl = url;
 
       await say([{ text: t.picReplaced, fast: true }]);
+
       return askStep(f.step);
     }
 
     f.order = null;
     f.draft = { photoUrl: url };
 
+    clearAvailabilityContext();
+
     await say([{ text: t.picFirst }]);
+
     return askStep("size");
   }
 
@@ -856,8 +953,10 @@ export default function AssistantChat({
     flow.current.draft = {};
     flow.current.order = null;
 
-    setStep("idle");
+    clearAvailabilityContext();
+
     setActiveId(null);
+    setStep("idle");
 
     await say([{ text: T().cancelled }]);
   }
@@ -871,7 +970,10 @@ export default function AssistantChat({
     switch (intent.id) {
       case "greeting":
         return say([
-          { text: t.greeting, widget: { type: "chips" } },
+          {
+            text: t.greeting,
+            widget: { type: "chips" },
+          },
         ]);
 
       case "browse":
@@ -924,12 +1026,15 @@ export default function AssistantChat({
       case "ack":
         return say([
           {
-            text:
-              langRef.current === "my"
-                ? "ဟုတ်ကဲ့၊ ရပါတယ်။ ဘာကို ဆက်ကူညီပေးရမလဲ?"
-                : langRef.current === "zh"
-                ? "好的！还有什么我可以帮您的吗？"
-                : "Of course! What else can I help you with?",
+            text: t.ackReply || t.ack,
+            fast: true,
+          },
+        ]);
+
+      case "negative":
+        return say([
+          {
+            text: t.negativeReply || t.fallback,
             fast: true,
           },
         ]);
@@ -944,22 +1049,40 @@ export default function AssistantChat({
             ])
           : say([{ text: t.nothingToCancel }]);
 
-      // NEW: Delivery-time availability check.
-      // This must be separate from the general delivery-fee intent.
       case "availability": {
-        if (!intent.date || !intent.time) {
+        const previous = f.lastAvailability || {};
+
+        const date = intent.date || previous.date || null;
+        const time = intent.time || previous.time || null;
+
+        saveAvailabilityContext(date, time);
+
+        if (!date && !time) {
           return say([
             { text: t.availabilityAskTime },
           ]);
         }
 
-        if (isLongEnough(intent.date, intent.time)) {
+        if (!date) {
+          return say([
+            { text: t.availabilityAskDate || t.availabilityAskTime },
+          ]);
+        }
+
+        if (!time) {
           return say([
             {
-              text: t.availabilityYes(
-                intent.date,
-                intent.time
-              ),
+              text:
+                t.availabilityAskOnlyTime ||
+                t.availabilityAskTime,
+            },
+          ]);
+        }
+
+        if (isLongEnough(date, time)) {
+          return say([
+            {
+              text: t.availabilityYes(date, time),
             },
           ]);
         }
@@ -999,10 +1122,13 @@ export default function AssistantChat({
               (size) => numberIn(size.label) === intent.size
             );
 
-            if (matchingSizes.length) sizes = matchingSizes;
+            if (matchingSizes.length) {
+              sizes = matchingSizes;
+            }
           }
 
           heading = t.priceHeader;
+
           list = sizes.map((size) =>
             bullet(size, fmtMMK(size.price))
           );
@@ -1012,12 +1138,17 @@ export default function AssistantChat({
           }
         } else if (intent.id === "flavors") {
           heading = t.flavorHeader;
-          list = (options.flavors || []).map((item) => bullet(item));
+          list = (options.flavors || []).map((item) =>
+            bullet(item)
+          );
         } else if (intent.id === "fillings") {
           heading = t.fillingHeader;
-          list = (options.fillings || []).map((item) => bullet(item));
+          list = (options.fillings || []).map((item) =>
+            bullet(item)
+          );
         } else {
           heading = t.deliveryHeader;
+
           list = (options.townships || [])
             .slice(0, 40)
             .map((item) =>
@@ -1031,6 +1162,7 @@ export default function AssistantChat({
         }
 
         const intro = t.listIntro?.[intent.id] || "";
+
         const body = list.length
           ? `${heading}\n\n${intro}\n\n${list.join("\n")}\n\n${t.listOutro || ""}`
           : t.noneListed;
@@ -1051,18 +1183,25 @@ export default function AssistantChat({
   async function handleStepText(text, intent) {
     const f = flow.current;
     const t = T();
+
     const options =
-      f.options || (await getOptions().catch(() => null)) || {};
+      f.options ||
+      (await getOptions().catch(() => null)) ||
+      {};
 
     const pick = async (field, option) => {
       setActiveId(null);
+
       await applyAnswer(field, option.label);
+
       return true;
     };
 
     if (intent.id === "ack" && f.step !== "confirm") {
       await say([{ text: t.ack, fast: true }]);
+
       await askStep(f.step);
+
       return true;
     }
 
@@ -1077,42 +1216,54 @@ export default function AssistantChat({
 
       case "flavor": {
         const match = matchOption(text, options.flavors);
+
         return match ? pick("flavor", match) : false;
       }
 
       case "filling1":
       case "filling2": {
         const match = matchOption(text, options.fillings);
+
         return match ? pick(f.step, match) : false;
       }
 
       case "township": {
         const match = matchOption(text, options.townships);
+
         return match ? pick("township", match) : false;
       }
 
       case "date":
         if (intent.id) return false;
 
-        await say([{ text: t.useDatePicker, fast: true }]);
+        await say([
+          { text: t.useDatePicker, fast: true },
+        ]);
+
         return true;
 
       case "phone":
         if (PHONE_RE.test(text)) {
           setActiveId(null);
+
           await applyAnswer("phone", text);
+
           return true;
         }
 
         if (intent.id) return false;
 
         await say([{ text: t.badPhone }]);
+
         return true;
 
       case "address":
       case "wechat":
         if (intent.id === "ack") return false;
-        if (/[?？]\s*$/.test(text) && intent.id) return false;
+
+        if (/[?？]\s*$/.test(text) && intent.id) {
+          return false;
+        }
 
         setActiveId(null);
 
@@ -1124,10 +1275,25 @@ export default function AssistantChat({
         return true;
 
       case "confirm":
-        if (YES_RE.test(text)) {
-          busy.current = false;
+        if (NO_RE.test(text) || intent.id === "negative") {
+          await say([
+            {
+              text: t.confirmDeclined || t.negativeReply,
+              fast: true,
+            },
+          ]);
+
+          await askStep("confirm");
+
+          return true;
+        }
+
+        if (
+          YES_RE.test(text) ||
+          intent.id === "ack"
+        ) {
           await confirmOrder();
-          busy.current = true;
+
           return true;
         }
 
@@ -1139,7 +1305,9 @@ export default function AssistantChat({
   }
 
   async function handleText(raw) {
-    const text = raw.replace(/\s+/g, " ").trim();
+    const text = String(raw || "")
+      .replace(/\s+/g, " ")
+      .trim();
 
     if (!text || busy.current) return;
 
@@ -1149,7 +1317,11 @@ export default function AssistantChat({
       addMsg({ from: "user", text });
 
       const f = flow.current;
-      const intent = detectIntent(text);
+
+      const intent = detectIntent(text, {
+        previousAvailability: f.lastAvailability,
+      });
+
       const inFlow =
         IN_FLOW.has(f.step) && f.step !== "placing";
 
@@ -1158,12 +1330,13 @@ export default function AssistantChat({
         return;
       }
 
-      // NEW: Handle delivery-time questions before interpreting
-      // the customer's message as an answer to the current order step.
+      // Availability questions have priority over order-step answers.
+      // For example, a customer can ask about tomorrow while choosing
+      // a cake size without accidentally selecting an option.
       if (intent.id === "availability") {
         await answerIntent(intent);
 
-        // Keep the customer's existing order progress intact.
+        // Restore the current order question after answering.
         if (inFlow) {
           await askStep(f.step);
         }
@@ -1180,7 +1353,9 @@ export default function AssistantChat({
       } else {
         await say([
           {
-            text: inFlow ? T().didNotCatch : T().fallback,
+            text: inFlow
+              ? T().didNotCatch
+              : T().fallback,
             widget: inFlow ? undefined : { type: "chips" },
           },
         ]);
@@ -1249,15 +1424,18 @@ export default function AssistantChat({
     }
   }
 
+  // ---------- gallery photo queue ----------
+
   const galleryQueueRef = useRef([]);
   const galleryProcessingRef = useRef(false);
 
   useEffect(() => {
     if (!pendingPhoto) return;
 
-    const request = typeof pendingPhoto === "string"
-      ? { id: pendingPhoto, url: pendingPhoto }
-      : pendingPhoto;
+    const request =
+      typeof pendingPhoto === "string"
+        ? { id: pendingPhoto, url: pendingPhoto }
+        : pendingPhoto;
 
     if (!request?.url) {
       onPhotoConsumed?.(request?.id);
@@ -1265,32 +1443,54 @@ export default function AssistantChat({
     }
 
     galleryQueueRef.current.push(request);
+
     let timer;
     let cancelled = false;
 
     const processQueue = async () => {
-      if (cancelled || galleryProcessingRef.current || busy.current) {
-        if (!cancelled) timer = setTimeout(processQueue, 120);
+      if (
+        cancelled ||
+        galleryProcessingRef.current ||
+        busy.current
+      ) {
+        if (!cancelled) {
+          timer = setTimeout(processQueue, 120);
+        }
+
         return;
       }
 
       const next = galleryQueueRef.current.shift();
+
       if (!next) return;
 
       galleryProcessingRef.current = true;
       busy.current = true;
 
       try {
-        addMsg({ from: "user", image: next.url });
+        addMsg({
+          from: "user",
+          image: next.url,
+        });
+
         await onPicture(next.url, "gallery");
       } catch (error) {
-        console.error("Could not send gallery photo to chat:", error);
+        console.error(
+          "Could not send gallery photo to chat:",
+          error
+        );
+
         await say([{ text: T().uploadFail }]);
       } finally {
         busy.current = false;
         galleryProcessingRef.current = false;
+
         onPhotoConsumed?.(next.id);
-        if (galleryQueueRef.current.length && !cancelled) {
+
+        if (
+          galleryQueueRef.current.length &&
+          !cancelled
+        ) {
           timer = setTimeout(processQueue, 0);
         }
       }
@@ -1300,15 +1500,21 @@ export default function AssistantChat({
 
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+
+      if (timer) {
+        clearTimeout(timer);
+      }
     };
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPhoto?.id ?? pendingPhoto]);
 
   // ---------- render ----------
 
   const t = T();
-  const inFlowUI = IN_FLOW.has(step) && step !== "placing";
+
+  const inFlowUI =
+    IN_FLOW.has(step) && step !== "placing";
 
   const placeholder =
     t.placeholders[
@@ -1358,7 +1564,9 @@ export default function AssistantChat({
                   "township",
                   label,
                   nameOf(
-                    findOpt(widget.townships, label) || { label }
+                    findOpt(widget.townships, label) || {
+                      label,
+                    }
                   )
                 )
               }
@@ -1386,15 +1594,17 @@ export default function AssistantChat({
       case "chips":
         return (
           <div className="flex flex-wrap gap-2 mt-2">
-            {["browse", "price", "address", "team"].map((action) => (
-              <button
-                key={action}
-                onClick={() => runChip(action)}
-                className={btn}
-              >
-                {t.chips[action]}
-              </button>
-            ))}
+            {["browse", "price", "address", "team"].map(
+              (action) => (
+                <button
+                  key={action}
+                  onClick={() => runChip(action)}
+                  className={btn}
+                >
+                  {t.chips[action]}
+                </button>
+              )
+            )}
           </div>
         );
 
@@ -1439,15 +1649,17 @@ export default function AssistantChat({
             </p>
 
             <div className="flex flex-wrap justify-center gap-2">
-              {["browse", "price", "address", "team"].map((action) => (
-                <button
-                  key={action}
-                  onClick={() => runChip(action)}
-                  className={btn}
-                >
-                  {t.chips[action]}
-                </button>
-              ))}
+              {["browse", "price", "address", "team"].map(
+                (action) => (
+                  <button
+                    key={action}
+                    onClick={() => runChip(action)}
+                    className={btn}
+                  >
+                    {t.chips[action]}
+                  </button>
+                )
+              )}
             </div>
           </div>
         )}
@@ -1468,7 +1680,10 @@ export default function AssistantChat({
               )}
             </div>
           ) : (
-            <div key={message.id} className="flex justify-start">
+            <div
+              key={message.id}
+              className="flex justify-start"
+            >
               <div className="max-w-[90%] min-w-0">
                 {(message.text || message.streaming) && (
                   <div className="inline-block rounded-3xl rounded-bl-md bg-white border border-cocoa-200 text-cocoa-900 px-4 py-2.5 text-sm shadow-sm whitespace-pre-line break-words">
@@ -1493,7 +1708,9 @@ export default function AssistantChat({
                 <span
                   key={dot}
                   className="w-1.5 h-1.5 rounded-full bg-cocoa-400 animate-bounce"
-                  style={{ animationDelay: `${dot * 0.15}s` }}
+                  style={{
+                    animationDelay: `${dot * 0.15}s`,
+                  }}
                 />
               ))}
             </div>
@@ -1507,7 +1724,13 @@ export default function AssistantChat({
         <div className="px-4 pt-1 bg-cream shrink-0">
           <button
             onClick={() =>
-              handleText(langRef.current === "zh" ? "取消" : "cancel")
+              handleText(
+                langRef.current === "zh"
+                  ? "取消"
+                  : langRef.current === "my"
+                  ? "မလုပ်တော့ဘူး"
+                  : "cancel"
+              )
             }
             className="text-[11px] text-cocoa-400 hover:text-cocoa-700"
           >
@@ -1521,7 +1744,9 @@ export default function AssistantChat({
           event.preventDefault();
 
           const value = draftText;
+
           setDraftText("");
+
           handleText(value);
         }}
         className="p-3 border-t border-cocoa-200/60 bg-cream flex gap-2 items-center shrink-0"
@@ -1538,7 +1763,9 @@ export default function AssistantChat({
         <label
           htmlFor="assistant-attach"
           className={`shrink-0 w-9 h-9 rounded-full border border-cocoa-200 flex items-center justify-center text-cocoa-600 hover:text-cocoa-900 hover:border-cocoa-400 cursor-pointer ${
-            uploading ? "opacity-50 pointer-events-none" : ""
+            uploading
+              ? "opacity-50 pointer-events-none"
+              : ""
           }`}
         >
           <PaperclipIcon className="w-4 h-4" />
@@ -1546,7 +1773,9 @@ export default function AssistantChat({
 
         <input
           value={draftText}
-          onChange={(event) => setDraftText(event.target.value)}
+          onChange={(event) =>
+            setDraftText(event.target.value)
+          }
           placeholder={placeholder}
           maxLength={400}
           className="flex-1 min-w-0 rounded-full border border-cocoa-200 bg-white px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-cocoa-500"
@@ -1554,7 +1783,11 @@ export default function AssistantChat({
 
         <button
           type="submit"
-          disabled={typing || uploading || !draftText.trim()}
+          disabled={
+            typing ||
+            uploading ||
+            !draftText.trim()
+          }
           aria-label={ui("chat.sendAria")}
           className="shrink-0 w-10 h-10 rounded-full bg-cocoa-800 text-cream flex items-center justify-center hover:bg-cocoa-900 disabled:opacity-40 transition-colors"
         >
