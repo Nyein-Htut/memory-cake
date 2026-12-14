@@ -9,7 +9,15 @@ import { pickLang } from "@/lib/i18n/pick";
 
 function ShareIcon(props) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
       <circle cx="18" cy="5" r="3" />
       <circle cx="6" cy="12" r="3" />
       <circle cx="18" cy="19" r="3" />
@@ -22,34 +30,62 @@ function ShareIcon(props) {
 async function sharePhoto(photo, folderName, t) {
   const shareUrl = cldFull(photo.url, 1600);
   const shareText = photo.caption || t("gallery.shareText");
-  const shareTitle = folderName ? `${folderName} · Memory Cake` : "Memory Cake";
+  const shareTitle = folderName
+    ? `${folderName} · Memory Cake`
+    : "Memory Cake";
 
   try {
     if (navigator.canShare) {
-      const res = await fetch(shareUrl);
-      const blob = await res.blob();
-      const file = new File([blob], "memory-cake-photo.jpg", { type: blob.type || "image/jpeg" });
+      const response = await fetch(shareUrl);
+      const blob = await response.blob();
+
+      const file = new File(
+        [blob],
+        "memory-cake-photo.jpg",
+        { type: blob.type || "image/jpeg" }
+      );
+
       if (navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: shareTitle, text: shareText });
+        await navigator.share({
+          files: [file],
+          title: shareTitle,
+          text: shareText,
+        });
         return;
       }
     }
+
     if (navigator.share) {
-      await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+      await navigator.share({
+        title: shareTitle,
+        text: shareText,
+        url: shareUrl,
+      });
       return;
     }
+
     await navigator.clipboard?.writeText(shareUrl);
     alert(t("gallery.linkCopied"));
-  } catch (err) {
-    if (err?.name !== "AbortError") {
+  } catch (error) {
+    if (error?.name !== "AbortError") {
       try {
         await navigator.clipboard?.writeText(shareUrl);
         alert(t("gallery.linkCopied"));
       } catch {
-        // ignore — nothing more we can do
+        // Ignore clipboard errors.
       }
     }
   }
+}
+
+function sendPhotoToChat(photo) {
+  const url = cldFull(photo.url, 1600);
+
+  window.dispatchEvent(
+    new CustomEvent("memory-cake:send-photo", {
+      detail: { url },
+    })
+  );
 }
 
 export default function PhotoGallery({
@@ -66,19 +102,43 @@ export default function PhotoGallery({
   pageSize = 24,
 }) {
   const { lang, t } = useLang();
-  const folderName = pickLang(lang, folderNameZh, folderNameEn, folderNameMy);
+
+  const folderName = pickLang(
+    lang,
+    folderNameZh,
+    folderNameEn,
+    folderNameMy
+  );
+
+  const sendToChatLabel =
+    lang === "zh"
+      ? "发送到聊天"
+      : lang === "my"
+      ? "Chat ထဲပို့မယ်"
+      : "Send to chat";
 
   const [rawPhotos, setPhotos] = useState(initialPhotos);
+
   // Swap in the English / Burmese caption when the visitor uses that language.
   const photos = useMemo(
-    () => rawPhotos.map((p) => ({ ...p, caption: pickLang(lang, p.caption, p.caption_en, p.caption_my) })),
+    () =>
+      rawPhotos.map((photo) => ({
+        ...photo,
+        caption: pickLang(
+          lang,
+          photo.caption,
+          photo.caption_en,
+          photo.caption_my
+        ),
+      })),
     [rawPhotos, lang]
   );
 
-  // Only reserve the caption area on cards when at least one photo needs it
-  // (a caption exists, or this is a price-only album showing "ask us").
+  // Only reserve the caption area on cards when at least one photo needs it.
   const showCaptionArea = useMemo(
-    () => !orderable || photos.some((p) => p.caption && p.caption.trim()),
+    () =>
+      !orderable ||
+      photos.some((photo) => photo.caption && photo.caption.trim()),
     [photos, orderable]
   );
 
@@ -88,78 +148,118 @@ export default function PhotoGallery({
 
   const touchStartX = useRef(null);
   const sentinelRef = useRef(null);
+
   const hasMore = photos.length < total;
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
+
     setLoadingMore(true);
+
     try {
-      const res = await fetch(
+      const response = await fetch(
         `/api/folders/${folderId}/photos?limit=${pageSize}&offset=${photos.length}`
       );
-      if (res.ok) {
-        const data = await res.json();
-        setPhotos((prev) => [...prev, ...data.photos]);
+
+      if (response.ok) {
+        const data = await response.json();
+        setPhotos((previous) => [...previous, ...data.photos]);
       }
     } finally {
       setLoadingMore(false);
     }
-  }, [folderId, photos.length, pageSize, loadingMore, hasMore]);
+  }, [
+    folderId,
+    photos.length,
+    pageSize,
+    loadingMore,
+    hasMore,
+  ]);
 
   useEffect(() => {
     if (!sentinelRef.current || !hasMore) return;
+
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting) loadMore();
+        if (entries[0].isIntersecting) {
+          loadMore();
+        }
       },
       { rootMargin: "600px" }
     );
+
     observer.observe(sentinelRef.current);
+
     return () => observer.disconnect();
   }, [loadMore, hasMore]);
 
-  const close = useCallback(() => setActiveIndex(null), []);
+  const close = useCallback(() => {
+    setActiveIndex(null);
+  }, []);
+
   const showPrev = useCallback(
-    () => setActiveIndex((i) => (i === null ? null : (i - 1 + photos.length) % photos.length)),
+    () =>
+      setActiveIndex((index) =>
+        index === null
+          ? null
+          : (index - 1 + photos.length) % photos.length
+      ),
     [photos.length]
   );
+
   const showNext = useCallback(
-    () => setActiveIndex((i) => (i === null ? null : (i + 1) % photos.length)),
+    () =>
+      setActiveIndex((index) =>
+        index === null
+          ? null
+          : (index + 1) % photos.length
+      ),
     [photos.length]
   );
 
   useEffect(() => {
     if (activeIndex === null) return;
-    function onKey(e) {
-      if (e.key === "Escape") close();
-      if (e.key === "ArrowLeft") showPrev();
-      if (e.key === "ArrowRight") showNext();
+
+    function onKey(event) {
+      if (event.key === "Escape") close();
+      if (event.key === "ArrowLeft") showPrev();
+      if (event.key === "ArrowRight") showNext();
     }
+
     window.addEventListener("keydown", onKey);
+
     return () => window.removeEventListener("keydown", onKey);
   }, [activeIndex, close, showPrev, showNext]);
 
-  function handleTouchStart(e) {
-    touchStartX.current = e.touches[0].clientX;
+  function handleTouchStart(event) {
+    touchStartX.current = event.touches[0].clientX;
   }
 
-  function handleTouchEnd(e) {
+  function handleTouchEnd(event) {
     if (touchStartX.current === null) return;
-    const delta = e.changedTouches[0].clientX - touchStartX.current;
+
+    const delta =
+      event.changedTouches[0].clientX - touchStartX.current;
+
     if (Math.abs(delta) > 50) {
       if (delta > 0) showPrev();
       else showNext();
     }
+
     touchStartX.current = null;
   }
 
   return (
     <>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 sm:gap-5">
-        {photos.map((photo, i) => {
+        {photos.map((photo, index) => {
           const captionText =
-            (photo.caption && photo.caption.trim()) || (!orderable ? t("gallery.askPrice") : "");
-          const hasCaption = Boolean(photo.caption && photo.caption.trim());
+            (photo.caption && photo.caption.trim()) ||
+            (!orderable ? t("gallery.askPrice") : "");
+
+          const hasCaption = Boolean(
+            photo.caption && photo.caption.trim()
+          );
 
           return (
             <div
@@ -167,7 +267,7 @@ export default function PhotoGallery({
               className="group flex flex-col rounded-2xl overflow-hidden bg-white border border-cocoa-200 shadow-card hover:shadow-xl hover:-translate-y-1 transition-all duration-300"
             >
               <button
-                onClick={() => setActiveIndex(i)}
+                onClick={() => setActiveIndex(index)}
                 className="relative aspect-square w-full overflow-hidden focus:outline-none focus:ring-2 focus:ring-cocoa-500"
               >
                 <Image
@@ -179,13 +279,14 @@ export default function PhotoGallery({
                 />
               </button>
 
-              {/* CAPTION (price info etc.) — always visible on the card */}
               {showCaptionArea && (
                 <div className="flex-1 px-2.5 sm:px-3 pt-2.5 sm:pt-3">
                   {captionText && (
                     <p
                       className={`text-xs sm:text-sm leading-snug whitespace-pre-line break-words ${
-                        hasCaption ? "font-semibold text-cocoa-900" : "text-cocoa-500"
+                        hasCaption
+                          ? "font-semibold text-cocoa-900"
+                          : "text-cocoa-500"
                       }`}
                     >
                       {captionText}
@@ -194,15 +295,18 @@ export default function PhotoGallery({
                 </div>
               )}
 
-              {/* ACTION ROW */}
+              {/* Card actions */}
               <div className="p-2 sm:p-3 flex items-center gap-1.5 sm:gap-2">
                 <button
                   onClick={() => sharePhoto(photo, folderName, t)}
                   className="flex-1 min-w-0 flex items-center justify-center gap-1 rounded-lg border border-cocoa-300 bg-white text-cocoa-700 text-xs px-2 py-2 font-medium hover:bg-cocoa-50 hover:border-cocoa-400 transition-colors whitespace-nowrap"
                 >
                   <ShareIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{t("gallery.share")}</span>
+                  <span className="truncate">
+                    {t("gallery.share")}
+                  </span>
                 </button>
+
                 {orderable && (
                   <button
                     onClick={() => setOrderingPhoto(photo)}
@@ -212,13 +316,27 @@ export default function PhotoGallery({
                   </button>
                 )}
               </div>
+
+              {/* Send this exact gallery photo to the assistant */}
+              <div className="px-2 sm:px-3 pb-2 sm:pb-3">
+                <button
+                  type="button"
+                  onClick={() => sendPhotoToChat(photo)}
+                  className="w-full rounded-lg border border-cocoa-300 bg-cocoa-50 text-cocoa-800 text-xs px-3 py-2 font-medium hover:bg-cocoa-100 hover:border-cocoa-400 transition-colors"
+                >
+                  ✨ {sendToChatLabel}
+                </button>
+              </div>
             </div>
           );
         })}
       </div>
 
       {hasMore && (
-        <div ref={sentinelRef} className="py-10 text-center text-cocoa-400 text-sm">
+        <div
+          ref={sentinelRef}
+          className="py-10 text-center text-cocoa-400 text-sm"
+        >
           {loadingMore ? t("gallery.loadingMore") : ""}
         </div>
       )}
@@ -232,8 +350,8 @@ export default function PhotoGallery({
           onTouchEnd={handleTouchEnd}
         >
           <button
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={(event) => {
+              event.stopPropagation();
               close();
             }}
             className="absolute top-5 right-5 w-12 h-12 rounded-full bg-black/30 hover:bg-black/50 text-white flex items-center justify-center text-3xl transition z-10"
@@ -241,9 +359,10 @@ export default function PhotoGallery({
           >
             &times;
           </button>
+
           <button
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={(event) => {
+              event.stopPropagation();
               showPrev();
             }}
             className="absolute left-4 sm:left-8 w-12 h-12 rounded-full bg-black/30 hover:bg-black/50 text-white flex items-center justify-center text-4xl transition z-10"
@@ -251,19 +370,26 @@ export default function PhotoGallery({
           >
             &#8249;
           </button>
-          <div className="relative w-full max-w-5xl h-[65vh] sm:h-[75vh]" onClick={(e) => e.stopPropagation()}>
+
+          <div
+            className="relative w-full max-w-5xl h-[65vh] sm:h-[75vh]"
+            onClick={(event) => event.stopPropagation()}
+          >
             <Image
               src={cldFull(photos[activeIndex].url, 1600)}
-              alt={photos[activeIndex].caption || "Memory Cake photo"}
+              alt={
+                photos[activeIndex].caption || "Memory Cake photo"
+              }
               fill
               sizes="100vw"
               priority
               className="object-contain rounded-xl"
             />
           </div>
+
           <button
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={(event) => {
+              event.stopPropagation();
               showNext();
             }}
             className="absolute right-4 sm:right-8 w-12 h-12 rounded-full bg-black/30 hover:bg-black/50 text-white flex items-center justify-center text-4xl transition z-10"
@@ -271,9 +397,10 @@ export default function PhotoGallery({
           >
             &#8250;
           </button>
+
           <div
             className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3 w-full max-w-md px-4"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
           >
             {orderable ? (
               <>
@@ -282,16 +409,31 @@ export default function PhotoGallery({
                     {photos[activeIndex].caption}
                   </div>
                 )}
-                <div className="flex items-center gap-3 w-full justify-center">
+
+                <div className="flex flex-wrap items-center gap-3 w-full justify-center">
                   <button
-                    onClick={() => sharePhoto(photos[activeIndex], folderName, t)}
+                    onClick={() =>
+                      sharePhoto(photos[activeIndex], folderName, t)
+                    }
                     className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/10 backdrop-blur text-white px-4 py-2.5 text-sm font-medium hover:bg-white/20 transition-colors"
                   >
                     <ShareIcon className="w-4 h-4" />
                     {t("gallery.share")}
                   </button>
+
                   <button
-                    onClick={() => setOrderingPhoto(photos[activeIndex])}
+                    onClick={() =>
+                      sendPhotoToChat(photos[activeIndex])
+                    }
+                    className="rounded-full border border-white/40 bg-white/10 backdrop-blur text-white px-4 py-2.5 text-sm font-medium hover:bg-white/20 transition-colors"
+                  >
+                    ✨ {sendToChatLabel}
+                  </button>
+
+                  <button
+                    onClick={() =>
+                      setOrderingPhoto(photos[activeIndex])
+                    }
                     className="rounded-full bg-cocoa-800 text-cream px-4 py-2.5 text-sm font-medium hover:bg-cocoa-900 transition-colors"
                   >
                     {t("gallery.order")}
@@ -299,16 +441,29 @@ export default function PhotoGallery({
                 </div>
               </>
             ) : (
-              <div className="flex items-center gap-3 w-full justify-center">
+              <div className="flex flex-wrap items-center gap-3 w-full justify-center">
                 <button
-                  onClick={() => sharePhoto(photos[activeIndex], folderName, t)}
+                  onClick={() =>
+                    sharePhoto(photos[activeIndex], folderName, t)
+                  }
                   className="flex items-center gap-1.5 rounded-full border border-white/40 bg-white/10 backdrop-blur text-white px-4 py-2.5 text-sm font-medium hover:bg-white/20 transition-colors"
                 >
                   <ShareIcon className="w-4 h-4" />
                   {t("gallery.share")}
                 </button>
+
+                <button
+                  onClick={() =>
+                    sendPhotoToChat(photos[activeIndex])
+                  }
+                  className="rounded-full border border-white/40 bg-white/10 backdrop-blur text-white px-4 py-2.5 text-sm font-medium hover:bg-white/20 transition-colors"
+                >
+                  ✨ {sendToChatLabel}
+                </button>
+
                 <div className="px-6 py-2.5 rounded-full bg-black/40 backdrop-blur text-white text-sm text-center font-medium">
-                  {photos[activeIndex].caption || t("gallery.askPrice")}
+                  {photos[activeIndex].caption ||
+                    t("gallery.askPrice")}
                 </div>
               </div>
             )}
@@ -316,8 +471,7 @@ export default function PhotoGallery({
         </div>
       )}
 
-      {/* ORDER MODAL — the order itself always saves the original (Chinese)
-          folder name; the English/Burmese names are passed only for display. */}
+      {/* ORDER MODAL */}
       {orderable && orderingPhoto && (
         <OrderModal
           photo={orderingPhoto}
