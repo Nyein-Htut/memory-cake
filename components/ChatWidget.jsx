@@ -44,20 +44,33 @@ export default function ChatWidget() {
     const saved = localStorage.getItem("memory_cake_phone");
     if (saved) setPhone(saved);
 
-    function onSendPhoto(event) {
-      const url = event.detail?.url;
-      if (!url) return;
+    function openChatWithPhoto(detail) {
+      const url = detail?.url;
+      if (!url) return false;
 
-      const id = event.detail?.requestId || `${Date.now()}-${++photoSequenceRef.current}`;
+      const id = detail?.requestId || `${Date.now()}-${++photoSequenceRef.current}`;
       photoQueueRef.current.push({ id, url });
       setEverOpened(true);
       setOpen(true);
       setTab("ai");
       setPendingPhoto((current) => current || photoQueueRef.current.shift());
+      return true;
     }
 
+    function onSendPhoto(event) {
+      openChatWithPhoto(event.detail);
+    }
+
+    // Direct same-window bridge avoids relying on custom-event delivery across
+    // separately rendered gallery/chat components. Keep the event as fallback.
+    window.memoryCakeOpenChatWithPhoto = openChatWithPhoto;
     window.addEventListener("memory-cake:send-photo", onSendPhoto);
-    return () => window.removeEventListener("memory-cake:send-photo", onSendPhoto);
+    return () => {
+      window.removeEventListener("memory-cake:send-photo", onSendPhoto);
+      if (window.memoryCakeOpenChatWithPhoto === openChatWithPhoto) {
+        delete window.memoryCakeOpenChatWithPhoto;
+      }
+    };
   }, []);
 
   function handlePhotoConsumed(consumedId) {
