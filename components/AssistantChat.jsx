@@ -1007,13 +1007,12 @@ export default function AssistantChat({
             );
         }
 
-        return say([
-          {
-            text: list.length
-              ? `${heading}\n${list.join("\n")}`
-              : t.noneListed,
-          },
-        ]);
+        const intro = t.listIntro?.[intent.id] || "";
+        const body = list.length
+          ? `${heading}\n\n${intro}\n\n${list.join("\n")}\n\n${t.listOutro || ""}`
+          : t.noneListed;
+
+        return say([{ text: body }]);
       }
 
       default:
@@ -1039,6 +1038,12 @@ export default function AssistantChat({
       await applyAnswer(field, option.label);
       return true;
     };
+
+    if (intent.id === "ack" && f.step !== "confirm") {
+      await say([{ text: t.ack, fast: true }]);
+      await askStep(f.step);
+      return true;
+    }
 
     switch (f.step) {
       case "size": {
@@ -1212,28 +1217,63 @@ export default function AssistantChat({
     }
   }
 
-  // Gallery photos are not payment receipts.
+  // Gallery photos are not payment receipts. Queue them until the assistant is idle.
+  // The request id lets the same photo be sent repeatedly without React treating it as unchanged.
+  const galleryQueueRef = useRef([]);
+  const galleryProcessingRef = useRef(false);
+
   useEffect(() => {
-    if (!pendingPhoto || busy.current) return;
+    if (!pendingPhoto) return;
 
-    busy.current = true;
+    const request = typeof pendingPhoto === "string"
+      ? { id: pendingPhoto, url: pendingPhoto }
+      : pendingPhoto;
 
-    (async () => {
+    if (!request?.url) {
+      onPhotoConsumed?.(request?.id);
+      return;
+    }
+
+    galleryQueueRef.current.push(request);
+    let timer;
+    let cancelled = false;
+
+    const processQueue = async () => {
+      if (cancelled || galleryProcessingRef.current || busy.current) {
+        if (!cancelled) timer = setTimeout(processQueue, 120);
+        return;
+      }
+
+      const next = galleryQueueRef.current.shift();
+      if (!next) return;
+
+      galleryProcessingRef.current = true;
+      busy.current = true;
+
       try {
-        addMsg({
-          from: "user",
-          image: pendingPhoto,
-        });
-
-        await onPicture(pendingPhoto, "gallery");
+        addMsg({ from: "user", image: next.url });
+        await onPicture(next.url, "gallery");
+      } catch (error) {
+        console.error("Could not send gallery photo to chat:", error);
+        await say([{ text: T().uploadFail }]);
       } finally {
         busy.current = false;
-        onPhotoConsumed?.();
+        galleryProcessingRef.current = false;
+        onPhotoConsumed?.(next.id);
+        if (galleryQueueRef.current.length && !cancelled) {
+          timer = setTimeout(processQueue, 0);
+        }
       }
-    })();
+    };
 
+    processQueue();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingPhoto]);
+  }, [pendingPhoto?.id ?? pendingPhoto]);
 
   // ---------- render ----------
 
