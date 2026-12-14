@@ -81,13 +81,29 @@ async function sharePhoto(photo, folderName, t) {
 function sendPhotoToChat(photo) {
   if (typeof window === "undefined" || !photo?.url) return;
 
-  const url = cldFull(photo.url, 1600);
-  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  let url;
+  try {
+    url = cldFull(photo.url, 1600);
+  } catch (error) {
+    console.error("[Memory Cake] Could not prepare gallery photo URL:", error);
+    window.alert("Sorry, this photo could not be sent. Please try another photo.");
+    return;
+  }
+
+  const detail = {
+    url,
+    requestId: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+  };
+
+  // Prefer the direct bridge registered by ChatWidget. The event remains as
+  // a fallback for pages/components using the original integration.
+  if (typeof window.memoryCakeOpenChatWithPhoto === "function") {
+    const opened = window.memoryCakeOpenChatWithPhoto(detail);
+    if (opened) return;
+  }
 
   window.dispatchEvent(
-    new CustomEvent("memory-cake:send-photo", {
-      detail: { url, requestId },
-    })
+    new CustomEvent("memory-cake:send-photo", { detail })
   );
 }
 
