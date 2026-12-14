@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import SupportChatPanel from "./SupportChatPanel";
 import AssistantChat from "./AssistantChat";
@@ -36,44 +36,54 @@ export default function ChatWidget() {
   const [everOpened, setEverOpened] = useState(false);
   const [tab, setTab] = useState("ai");
   const [pendingPhoto, setPendingPhoto] = useState(null);
+  const photoQueueRef = useRef([]);
+  const photoSequenceRef = useRef(0);
 
   useEffect(() => {
     setMounted(true);
     const saved = localStorage.getItem("memory_cake_phone");
     if (saved) setPhone(saved);
 
-    // Anything on the site can send a cake photo to the assistant:
-    // window.dispatchEvent(new CustomEvent("memory-cake:send-photo", { detail: { url } }))
-    function onSendPhoto(e) {
-      const url = e.detail?.url;
+    function onSendPhoto(event) {
+      const url = event.detail?.url;
       if (!url) return;
+
+      const id = event.detail?.requestId || `${Date.now()}-${++photoSequenceRef.current}`;
+      photoQueueRef.current.push({ id, url });
       setEverOpened(true);
       setOpen(true);
       setTab("ai");
-      setPendingPhoto(url);
+      setPendingPhoto((current) => current || photoQueueRef.current.shift());
     }
+
     window.addEventListener("memory-cake:send-photo", onSendPhoto);
     return () => window.removeEventListener("memory-cake:send-photo", onSendPhoto);
   }, []);
+
+  function handlePhotoConsumed(consumedId) {
+    setPendingPhoto((current) => {
+      if (!current) return photoQueueRef.current.shift() || null;
+      if (consumedId && current.id !== consumedId) return current;
+      return photoQueueRef.current.shift() || null;
+    });
+  }
 
   function toggle() {
     if (!open) setEverOpened(true);
     setOpen(!open);
   }
 
-  function handleStartChat(e) {
-    e.preventDefault();
+  function handleStartChat(event) {
+    event.preventDefault();
     if (!phoneInput.trim()) return;
     localStorage.setItem("memory_cake_phone", phoneInput.trim());
     setPhone(phoneInput.trim());
   }
 
-  // Wait for client mount before portaling — document.body doesn't exist during SSR.
   if (!mounted) return null;
 
   return createPortal(
     <>
-      {/* Floating launcher */}
       <div className="fixed bottom-5 right-5 z-[100]">
         {!open && <span className="absolute inset-0 rounded-full bg-cocoa-700 opacity-30 animate-ping pointer-events-none" />}
         <button
@@ -85,7 +95,6 @@ export default function ChatWidget() {
         </button>
       </div>
 
-      {/* Popup stays mounted once opened, so a half-finished order isn't lost */}
       {everOpened && (
         <div
           className={`fixed inset-0 z-[110] bg-black/40 ${open ? "flex" : "hidden"} items-end justify-center sm:items-end sm:justify-end`}
@@ -93,19 +102,16 @@ export default function ChatWidget() {
         >
           <div
             className="w-full h-[94vh] sm:h-[680px] sm:w-[400px] sm:mb-24 sm:mr-6 bg-cream sm:rounded-3xl rounded-t-3xl shadow-2xl overflow-hidden flex flex-col"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
           >
-            {/* Tab strip */}
             <div className="flex items-center gap-1.5 px-3 py-2 bg-cocoa-950 shrink-0">
-              {["ai", "team"].map((k) => (
+              {["ai", "team"].map((key) => (
                 <button
-                  key={k}
-                  onClick={() => setTab(k)}
-                  className={`flex-1 rounded-full py-1.5 text-xs font-medium transition-colors ${
-                    tab === k ? "bg-cream text-cocoa-900" : "text-cream/70 hover:text-cream"
-                  }`}
+                  key={key}
+                  onClick={() => setTab(key)}
+                  className={`flex-1 rounded-full py-1.5 text-xs font-medium transition-colors ${tab === key ? "bg-cream text-cocoa-900" : "text-cream/70 hover:text-cream"}`}
                 >
-                  {TAB_LABEL[k][lang] || TAB_LABEL[k].zh}
+                  {TAB_LABEL[key][lang] || TAB_LABEL[key].zh}
                 </button>
               ))}
               <button
@@ -118,16 +124,14 @@ export default function ChatWidget() {
             </div>
 
             <div className="flex-1 min-h-0 overflow-hidden">
-              {/* Assistant: always mounted, only hidden */}
               <div className={tab === "ai" ? "h-full" : "hidden"}>
                 <AssistantChat
                   pendingPhoto={pendingPhoto}
-                  onPhotoConsumed={() => setPendingPhoto(null)}
+                  onPhotoConsumed={handlePhotoConsumed}
                   onOpenTeam={() => setTab("team")}
                 />
               </div>
 
-              {/* Human support: mounted only while visible (it polls the server) */}
               {tab === "team" && open && (
                 <div className="h-full">
                   {phone ? (
@@ -145,14 +149,11 @@ export default function ChatWidget() {
                             type="tel"
                             autoFocus
                             value={phoneInput}
-                            onChange={(e) => setPhoneInput(e.target.value)}
+                            onChange={(event) => setPhoneInput(event.target.value)}
                             placeholder={t("common.yourPhone")}
                             className="w-full rounded-full border border-cocoa-200 bg-white px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-cocoa-500"
                           />
-                          <button
-                            type="submit"
-                            className="w-full rounded-full bg-cocoa-800 text-cream py-2.5 text-sm font-medium hover:bg-cocoa-900 transition-colors"
-                          >
+                          <button type="submit" className="w-full rounded-full bg-cocoa-800 text-cream py-2.5 text-sm font-medium hover:bg-cocoa-900 transition-colors">
                             {t("chat.start")}
                           </button>
                         </form>
