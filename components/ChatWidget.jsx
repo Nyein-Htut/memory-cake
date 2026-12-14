@@ -3,7 +3,13 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import SupportChatPanel from "./SupportChatPanel";
+import AssistantChat from "./AssistantChat";
 import { useLang } from "@/lib/i18n/LanguageProvider";
+
+const TAB_LABEL = {
+  ai: { zh: "✨ 导购助手", en: "✨ Assistant", my: "✨ အကူ" },
+  team: { zh: "💬 人工客服", en: "💬 Our team", my: "💬 ဝန်ထမ်း" },
+};
 
 function ChatBubbleIcon(props) {
   return (
@@ -22,17 +28,38 @@ function CloseIcon(props) {
 }
 
 export default function ChatWidget() {
-  const { t } = useLang();
+  const { lang, t } = useLang();
   const [mounted, setMounted] = useState(false);
   const [phone, setPhone] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
   const [open, setOpen] = useState(false);
+  const [everOpened, setEverOpened] = useState(false);
+  const [tab, setTab] = useState("ai");
+  const [pendingPhoto, setPendingPhoto] = useState(null);
 
   useEffect(() => {
     setMounted(true);
     const saved = localStorage.getItem("memory_cake_phone");
     if (saved) setPhone(saved);
+
+    // Anything on the site can send a cake photo to the assistant:
+    // window.dispatchEvent(new CustomEvent("memory-cake:send-photo", { detail: { url } }))
+    function onSendPhoto(e) {
+      const url = e.detail?.url;
+      if (!url) return;
+      setEverOpened(true);
+      setOpen(true);
+      setTab("ai");
+      setPendingPhoto(url);
+    }
+    window.addEventListener("memory-cake:send-photo", onSendPhoto);
+    return () => window.removeEventListener("memory-cake:send-photo", onSendPhoto);
   }, []);
+
+  function toggle() {
+    if (!open) setEverOpened(true);
+    setOpen(!open);
+  }
 
   function handleStartChat(e) {
     e.preventDefault();
@@ -46,13 +73,11 @@ export default function ChatWidget() {
 
   return createPortal(
     <>
-      {/* Floating launcher — always pinned to the viewport corner, survives scroll */}
+      {/* Floating launcher */}
       <div className="fixed bottom-5 right-5 z-[100]">
-        {!open && (
-          <span className="absolute inset-0 rounded-full bg-cocoa-700 opacity-30 animate-ping pointer-events-none" />
-        )}
+        {!open && <span className="absolute inset-0 rounded-full bg-cocoa-700 opacity-30 animate-ping pointer-events-none" />}
         <button
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggle}
           aria-label={open ? t("chat.closeAria") : t("chat.open")}
           className="relative flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-br from-cocoa-700 to-cocoa-900 text-cream shadow-2xl hover:scale-110 active:scale-95 transition-transform duration-300"
         >
@@ -60,55 +85,83 @@ export default function ChatWidget() {
         </button>
       </div>
 
-      {/* Popup — near full-screen sheet on mobile, large floating card on desktop */}
-      {open && (
+      {/* Popup stays mounted once opened, so a half-finished order isn't lost */}
+      {everOpened && (
         <div
-          className="fixed inset-0 z-[110] bg-black/40 flex items-end justify-center sm:items-end sm:justify-end"
+          className={`fixed inset-0 z-[110] bg-black/40 ${open ? "flex" : "hidden"} items-end justify-center sm:items-end sm:justify-end`}
           onClick={() => setOpen(false)}
         >
           <div
             className="w-full h-[94vh] sm:h-[680px] sm:w-[400px] sm:mb-24 sm:mr-6 bg-cream sm:rounded-3xl rounded-t-3xl shadow-2xl overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            {phone ? (
-              <SupportChatPanel phone={phone} role="customer" embedded onClose={() => setOpen(false)} />
-            ) : (
-              <div className="flex flex-col h-full">
-                <div className="flex items-center justify-between px-5 py-4 bg-cocoa-900 text-cream shrink-0">
-                  <div>
-                    <h2 className="font-serif text-lg leading-none">{t("chat.title")}</h2>
-                    <p className="text-xs text-cream/60 mt-1">{t("chat.reply")}</p>
-                  </div>
-                  <button
-                    onClick={() => setOpen(false)}
-                    className="text-cream/70 hover:text-cream text-xl leading-none"
-                    aria-label={t("common.close")}
-                  >
-                    &times;
-                  </button>
-                </div>
+            {/* Tab strip */}
+            <div className="flex items-center gap-1.5 px-3 py-2 bg-cocoa-950 shrink-0">
+              {["ai", "team"].map((k) => (
+                <button
+                  key={k}
+                  onClick={() => setTab(k)}
+                  className={`flex-1 rounded-full py-1.5 text-xs font-medium transition-colors ${
+                    tab === k ? "bg-cream text-cocoa-900" : "text-cream/70 hover:text-cream"
+                  }`}
+                >
+                  {TAB_LABEL[k][lang] || TAB_LABEL[k].zh}
+                </button>
+              ))}
+              <button
+                onClick={() => setOpen(false)}
+                aria-label={t("common.close")}
+                className="shrink-0 w-8 h-8 flex items-center justify-center text-cream/70 hover:text-cream text-xl leading-none"
+              >
+                &times;
+              </button>
+            </div>
 
-                <div className="flex-1 flex flex-col justify-center px-6 py-6 bg-[#faf6f0]">
-                  <p className="text-sm text-cocoa-500 mb-4">{t("chat.enterPhone")}</p>
-                  <form onSubmit={handleStartChat} className="space-y-3">
-                    <input
-                      type="tel"
-                      autoFocus
-                      value={phoneInput}
-                      onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder={t("common.yourPhone")}
-                      className="w-full rounded-full border border-cocoa-200 bg-white px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-cocoa-500"
-                    />
-                    <button
-                      type="submit"
-                      className="w-full rounded-full bg-cocoa-800 text-cream py-2.5 text-sm font-medium hover:bg-cocoa-900 transition-colors"
-                    >
-                      {t("chat.start")}
-                    </button>
-                  </form>
-                </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              {/* Assistant: always mounted, only hidden */}
+              <div className={tab === "ai" ? "h-full" : "hidden"}>
+                <AssistantChat
+                  pendingPhoto={pendingPhoto}
+                  onPhotoConsumed={() => setPendingPhoto(null)}
+                  onOpenTeam={() => setTab("team")}
+                />
               </div>
-            )}
+
+              {/* Human support: mounted only while visible (it polls the server) */}
+              {tab === "team" && open && (
+                <div className="h-full">
+                  {phone ? (
+                    <SupportChatPanel phone={phone} role="customer" embedded onClose={() => setOpen(false)} />
+                  ) : (
+                    <div className="flex flex-col h-full">
+                      <div className="px-5 py-4 bg-cocoa-900 text-cream shrink-0">
+                        <h2 className="font-serif text-lg leading-none">{t("chat.title")}</h2>
+                        <p className="text-xs text-cream/60 mt-1">{t("chat.reply")}</p>
+                      </div>
+                      <div className="flex-1 flex flex-col justify-center px-6 py-6 bg-[#faf6f0]">
+                        <p className="text-sm text-cocoa-500 mb-4">{t("chat.enterPhone")}</p>
+                        <form onSubmit={handleStartChat} className="space-y-3">
+                          <input
+                            type="tel"
+                            autoFocus
+                            value={phoneInput}
+                            onChange={(e) => setPhoneInput(e.target.value)}
+                            placeholder={t("common.yourPhone")}
+                            className="w-full rounded-full border border-cocoa-200 bg-white px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-cocoa-500"
+                          />
+                          <button
+                            type="submit"
+                            className="w-full rounded-full bg-cocoa-800 text-cream py-2.5 text-sm font-medium hover:bg-cocoa-900 transition-colors"
+                          >
+                            {t("chat.start")}
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
