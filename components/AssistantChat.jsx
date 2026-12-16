@@ -17,6 +17,7 @@ import {
   formatYangon,
   isLongEnough,
 } from "@/lib/chatbot/time";
+import { detectIntentSmart } from "@/lib/chatbot/smartIntent";
 
 const STEPS = [
   "size",
@@ -1304,7 +1305,7 @@ export default function AssistantChat({
     }
   }
 
-  async function handleText(raw) {
+    async function handleText(raw) {
     const text = String(raw || "")
       .replace(/\s+/g, " ")
       .trim();
@@ -1318,12 +1319,16 @@ export default function AssistantChat({
 
       const f = flow.current;
 
-      const intent = detectIntent(text, {
-        previousAvailability: f.lastAvailability,
-      });
-
       const inFlow =
         IN_FLOW.has(f.step) && f.step !== "placing";
+
+      setTyping(true);
+      const intent = await detectIntentSmart(text, {
+        previousAvailability: f.lastAvailability,
+        inFlow,
+        step: f.step,
+      });
+      setTyping(false);
 
       if (inFlow && intent.id === "cancel") {
         await cancelFlow();
@@ -1331,8 +1336,6 @@ export default function AssistantChat({
       }
 
       // Availability questions have priority over order-step answers.
-      // For example, a customer can ask about tomorrow while choosing
-      // a cake size without accidentally selecting an option.
       if (intent.id === "availability") {
         await answerIntent(intent);
 
